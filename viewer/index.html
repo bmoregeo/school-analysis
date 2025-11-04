@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Charlottesville and Albemarle School Viewer</title>
+    <meta property="og:description" content="Charlottesville and Albemarle School Viewer"/>
+    <meta charset='utf-8'>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel='stylesheet' href='https://unpkg.com/maplibre-gl@5.9.0/dist/maplibre-gl.css'/>
+    <script src='https://unpkg.com/maplibre-gl@5.9.0/dist/maplibre-gl.js'></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Avenir', Helvetica, Arial, sans-serif;
+        }
+
+        html, body, #map {
+            height: 100%;
+        }
+
+        #taskbar {
+            position: absolute;
+            left: 20px;
+            top: 20px;
+            z-index: 1;
+            background: white;
+            padding:10px;
+            border: 1px solid #ddd;
+          border-radius: 4px;
+        }
+        #taskbar h3 {
+            padding-bottom:5px;
+            margin:0;
+        }
+        .mapboxgl-ctrl-geocoder {
+            margin-top:20px;
+        }
+
+    </style>
+    <script src="https://unpkg.com/@maplibre/maplibre-gl-geocoder@1.5.0/dist/maplibre-gl-geocoder.min.js"></script>
+    <link
+            rel="stylesheet"
+            href="https://unpkg.com/@maplibre/maplibre-gl-geocoder@1.5.0/dist/maplibre-gl-geocoder.css"
+    />
+</head>
+<body>
+<div id="taskbar" class="maplibregl-ctrl">
+    <h3>School Viewer: Charlottesville and Albemarle</h3>
+    <label for="level-select">Level:</label>
+    <select name="level" id="level-select">
+        <option value="elementary" selected>Elementary</option>
+        <option value="middle">Middle</option>
+        <option value="high">High</option>
+    </select>
+</div>
+<div id="map"></div>
+
+<script>
+    const map = new maplibregl.Map({
+        container: 'map',
+        style: 'https://tiles.openfreemap.org/styles/bright',
+        center: [-78.475, 38.0400197],
+        zoom: 12
+    });
+
+    map.on('load', async () => {
+
+        const image = await map.loadImage('noun-school-7938709.png');
+        map.addImage('schoolIcon', image.data);
+
+        map.addSource('schools', {
+            'type': 'geojson',
+            'data': 'school_boundary_info.json'
+        });
+
+        const schoolSource = map.getSource('schools');
+
+        map.addLayer({
+            'id': 'schools-layer',
+            'type': 'fill',
+            'source': 'schools',
+            'paint': {
+                'fill-color': ['get', 'color'],
+                'fill-outline-color': 'black',
+                'fill-opacity': 0.4
+            },
+            // filter for (multi)polygons; for also displaying linestrings
+            // or points add more layers with different filters
+            'filter': ['==', ['get', 'level'], ['global-state', 'level-select']]
+        });
+        map.addSource('charlottesville-boundary', {
+            'type': 'geojson',
+            'data': 'charlottesville_boundary.json'
+        });
+
+        map.addLayer({
+            'id': 'charlottesville-boundary-layer',
+            'type': 'line',
+            'source': 'charlottesville-boundary',
+            'paint': {
+                'line-width': 3,
+                'line-color': '#2C5F34'
+            }
+        });
+
+        map.addSource('schoolsPts', {
+            'type': 'geojson',
+            'data': 'school_points.json'
+        });
+        map.addLayer({
+            'id': 'schools-pts-layer',
+            'type': 'symbol',
+            'source': 'schoolsPts',
+            'layout': {
+                'icon-image': 'schoolIcon',
+                'icon-size': .05,
+                'text-field': ['get', 'name'],
+                'text-font': [ 'Noto Sans Regular' ],
+                'text-offset': [0, 1.25],
+                'text-size': 10,
+                'text-anchor': 'top',
+            },
+            'filter': ['==', ['get', 'level'], ['global-state', 'level-select']]
+        });
+
+        map.on('click', 'schools-layer', (e) => {
+            const coordinates = e.lngLat;
+            const allContent = [];
+            for (let i = 0; i < e.features.length; i++) {
+                const f = e.features[i]
+                let formerly = !f.properties.formerly ? '' : `<h4>(Formerly: ${f.properties.formerly})</h4>`;
+                allContent.push(`<div>
+                    <h2>${f.properties.name}</h2>
+                    ${formerly}
+                    <div>
+                    <b>Grades:</b> ${f.properties.grades} <br/>
+                    <b>Links:</b>
+                    <ul>
+                    <li><a href="${f.properties.url}">School Website</a></li>
+                    <li><a href="${f.properties.vdesqp_url}">VA School Quality</a></li>
+                    <li><a href="${f.properties.nces_school_url}">National Center for Education Statistics</a></li>
+                    </ul>
+                    </div>
+                </div>`)
+            }
+
+
+            // Ensure that if the map is zoomed out such that multiple
+            // copies of the feature are visible, the popup appears
+            // over the copy being pointed to.
+            while (Math.abs(e.lngLat.lng - coordinates[0]) > 180) {
+                coordinates[0] += e.lngLat.lng > coordinates[0] ? 360 : -360;
+            }
+
+            new maplibregl.Popup()
+                .setLngLat(coordinates)
+                .setHTML(allContent.join('<hr />'))
+                .addTo(map);
+        });
+
+        // Change the cursor to a pointer when the mouse is over the places layer.
+        map.on('mouseenter', 'schools-layer', () => {
+            map.getCanvas().style.cursor = 'pointer';
+        });
+
+        // Change it back to a pointer when it leaves.
+        map.on('mouseleave', 'schools-layer', () => {
+            map.getCanvas().style.cursor = '';
+        });
+
+
+        const select = document.querySelector('select[name="level"]');
+        map.setGlobalStateProperty('level-select', select.value);
+
+        select.addEventListener('change', (e) => {
+            const value = e.target.value;
+            map.setGlobalStateProperty('level-select', value);
+        });
+
+        const geocoderApi = {
+            forwardGeocode: async (config) => {
+                const features = [];
+                try {
+                    const request = `https://nominatim.openstreetmap.org/search?q=${config.query}&format=geojson&polygon_geojson=1&addressdetails=1&viewbox=-78.50582%2C38.02600%2C-78.49984%2C38.02473`;
+                    const response = await fetch(request);
+                    const geojson = await response.json();
+                    for (const feature of geojson.features) {
+                        const center = [
+                            feature.bbox[0] +
+                            (feature.bbox[2] - feature.bbox[0]) / 2,
+                            feature.bbox[1] +
+                            (feature.bbox[3] - feature.bbox[1]) / 2
+                        ];
+                        const point = {
+                            type: 'Feature',
+                            geometry: {
+                                type: 'Point',
+                                coordinates: center
+                            },
+                            place_name: feature.properties.display_name,
+                            properties: feature.properties,
+                            text: feature.properties.display_name,
+                            place_type: ['place'],
+                            center
+                        };
+                        features.push(point);
+                    }
+                } catch (e) {
+                    console.error(`Failed to forwardGeocode with error: ${e}`);
+                }
+
+                return {
+                    features
+                };
+            }
+        };
+        const arbitraryDOMNode = document.getElementById('taskbar');
+        let geocoder = new MaplibreGeocoder(geocoderApi, {maplibregl});
+        arbitraryDOMNode.appendChild(geocoder.onAdd(map))
+
+    });
+
+
+</script>
+</body>
+</html>
